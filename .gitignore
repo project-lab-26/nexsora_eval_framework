@@ -12,3 +12,4 @@ wheels/
 .env.example
 
 exports
+logs/
