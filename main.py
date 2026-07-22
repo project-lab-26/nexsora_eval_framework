@@ -1,0 +1,124 @@
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+from dotenv import load_dotenv
+
+load_dotenv()
+
+from config.settings import Settings
+from core.logger import setup_logger
+from core.telemetry import TelemetryManager
+from core.ingestion import DocumentMatcher
+from adapters.llm_factory import LLMFactory
+from evaluators.deterministic import DeterministicEvaluator
+from evaluators.deepeval_engine import DeepEvalEngine
+from evaluators.ragas_engine import RagasEngine
+from reporting.exporters import ReportExporter
+
+def main():
+    parser = argparse.ArgumentParser(description="Nexsora Production RAG Evaluation Pipeline")
+    parser.add_argument("--config", default="config.yaml", help="Path to config.yaml file")
+    args = parser.parse_args()
+
+    # Load Settings
+    settings = Settings.load_from_yaml(args.config)
+
+    # Initialize Logger
+    logger = setup_logger(
+        name="nexsora_eval",
+        log_level=settings.logging.level,
+        log_file=settings.logging.log_file_path if settings.logging.log_to_file else None
+    )
+
+    logger.info("Starting Nexsora RAG Evaluation Pipeline...")
+
+    # Initialize Telemetry
+    telemetry = TelemetryManager(
+        service_name=settings.telemetry.service_name,
+        endpoint=settings.telemetry.otel_exporter_endpoint,
+        enabled=settings.telemetry.enabled
+    )
+    tracer = telemetry.get_tracer()
+
+    with tracer.start_as_current_span("eval_pipeline_run"):
+        # Document Matching
+        logger.info("Scanning directories and matching documents...")
+        matcher = DocumentMatcher(
+            ground_truth_dir=settings.paths.ground_truth_dir,
+            extracted_data_dir=settings.paths.extracted_data_dir,
+            logger=logger
+        )
+        matched_pairs = matcher.get_matched_pairs()
+
+        if not matched_pairs:
+            logger.error("No matching document pairs found! Please check data paths.")
+            sys.exit(1)
+
+        logger.info(f"Found {len(matched_pairs)} document pairs to evaluate.")
+
+        # Initialize LLM Wrapper (Gemini / LangChain)
+        llm = LLMFactory.create_llm(
+            provider=settings.llm.provider,
+            model_name=settings.llm.model_name,
+            temperature=settings.llm.temperature,
+            api_key_env_var=settings.llm.api_key_env_var
+        )
+
+        # Initialize Evaluators
+        deterministic_eval = DeterministicEvaluator()
+        deepeval_engine = DeepEvalEngine(llm_model=llm) if settings.evaluation.frameworks.enable_deepeval else None
+        ragas_engine = RagasEngine(llm_model=llm) if settings.evaluation.frameworks.enable_ragas else None
+
+        evaluation_results = []
+
+        # Run Evaluation Loop
+        for gt_path, ext_path in matched_pairs:
+            logger.info(f"Evaluating GT: {gt_path.name} <==> Extracted: {ext_path.name}")
+            start_time = time.time()
+
+            try:
+                with open(gt_path, "r", encoding="utf-8") as f:
+                    gt_data = json.load(f)
+                with open(ext_path, "r", encoding="utf-8") as f:
+                    ext_data = json.load(f)
+            except Exception as e:
+                logger.error(f"Error reading JSON files ({gt_path.name}, {ext_path.name}): {str(e)}")
+                continue
+
+            # Deterministic Metric
+            det_results = deterministic_eval.evaluate(gt_data, ext_data) if settings.evaluation.frameworks.enable_deterministic else {}
+
+            # DeepEval Metric
+            deepeval_results = deepeval_engine.evaluate(gt_data, ext_data) if deepeval_engine else {}
+
+            # Ragas Metric
+            ragas_results = ragas_engine.evaluate(gt_data, ext_data) if ragas_engine else {}
+
+            duration = time.time() - start_time
+
+            # Log metrics to OpenTelemetry if active
+            if telemetry.enabled:
+                telemetry.eval_counter.add(1, {"status": "success"})
+                telemetry.eval_duration.record(duration)
+
+            result_entry = {
+                "gt_file": gt_path.name,
+                "ext_file": ext_path.name,
+                "execution_time_seconds": round(duration, 4),
+                "deterministic": det_results,
+                "deepeval": deepeval_results,
+                "ragas": ragas_results
+            }
+            evaluation_results.append(result_entry)
+
+        # Export Multi-Format Reports
+        logger.info("Exporting evaluation results...")
+        exporter = ReportExporter(output_dir=settings.paths.output_dir, logger=logger)
+        exporter.export_all(evaluation_results, settings.reporting.formats)
+
+        logger.info("Pipeline execution completed successfully!")
+
+if __name__ == "__main__":
+    main()
