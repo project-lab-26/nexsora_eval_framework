@@ -84,5 +84,185 @@ Both GOOGLE_API_KEY and GEMINI_API_KEY are set. Using GOOGLE_API_KEY.
 2026-07-22 15:43:53 [INFO] nexsora_eval: Report exported to Markdown: ./exports\evaluation_report.md
 2026-07-22 15:43:53 [INFO] nexsora_eval: Pipeline execution completed successfully!
 ```
----
+
 **Note: Second Run - Added graffana and prometheus<br> Commit Mesage: Added Graffana and Prometheus Dashboards<br>- Need to visually present the evaluation metrices**
+---
+
+## Thrid Run - Create more visual evaluation metrices, Resolve ragas error
+
+- On checking the exported json report, it shows ragas is facing "Ragas Engine Error: 'GeminiDeepEvalWrapper' object has no attribute 'invoke'"
+- This error need to be addressed and add some improvements to result presentations
+
+```exported_json_error
+  {
+    "gt_file": "img20260506_09542473.json",
+    "ext_file": "img20260506_09542473.json",
+    "execution_time_seconds": 10.7335,
+    "deterministic": {
+      "field_precision": 0.3182,
+      "field_recall": 0.3182,
+      "exact_match_ratio": 0.3182,
+      "average_string_similarity": 0.734,
+      "field_breakdown": {
+        "id": {
+          "ground_truth": "bed6c8d0-d7e9-4545-bd2c-477172205d22",
+          "extracted": "192c60bb-b7a7-4ca1-8da0-760a5dca4eae",
+          "exact_match": false,
+          "similarity_score": 0.3611
+        },
+        "document_name": {
+          "ground_truth": "img20260506_09542473.pdf",
+          "extracted": "img20260506_09542473.pdf",
+          "exact_match": true,
+          "similarity_score": 1.0
+        },
+        "timestamp": {
+          "ground_truth": "2026-07-20T19:07:45.995699+00:00",
+          "extracted": "2026-07-22T07:11:55.609380+00:00",
+          "exact_match": false,
+          "similarity_score": 0.7188
+        },
+        "status": {
+          "ground_truth": "succeeded",
+          "extracted": "succeeded",
+          "exact_match": true,
+          "similarity_score": 1.0
+        },
+        "extracted_data.POnumber": {
+          "ground_truth": "P270231",
+          "extracted": "P2770231",
+          "exact_match": false,
+          "similarity_score": 0.9333
+        },
+        "extracted_data.SupplierName": {
+          "ground_truth": "M.M.SANKHLA ELECTRICALS-FY-2023-2024 (From 1-Apr-21",
+          "extracted": "M.M SANKHLA ELECTRICALS",
+          "exact_match": false,
+          "similarity_score": 0.5946
+        },
+        "extracted_data.SupplierCode": {
+          "ground_truth": "",
+          "extracted": "",
+          "exact_match": true,
+          "similarity_score": 1.0
+        },
+        "extracted_data.InvoiceNo": {
+          "ground_truth": "32086/26-27",
+          "extracted": "3206626-27",
+          "exact_match": false,
+          "similarity_score": 0.8571
+        },
+        "extracted_data.InvoiceDate": {
+          "ground_truth": "2026-04-24",
+          "extracted": "2026-04-26",
+          "exact_match": false,
+          "similarity_score": 0.9
+        },
+        "extracted_data.Referencenumber": {
+          "ground_truth": "20260983",
+          "extracted": "8861200084",
+          "exact_match": false,
+          "similarity_score": 0.4444
+        },
+        "extracted_data.VechileNo": {
+          "ground_truth": "KA02JZ2560",
+          "extracted": "KA02SZ2660",
+          "exact_match": false,
+          "similarity_score": 0.8
+        },
+        "extracted_data.CarrierType": {
+          "ground_truth": "",
+          "extracted": "Truck",
+          "exact_match": false,
+          "similarity_score": 0.0
+        },
+        "extracted_data.CarrierName": {
+          "ground_truth": "",
+          "extracted": "TECHSOL ENGINEERS",
+          "exact_match": false,
+          "similarity_score": 0.0
+        },
+        "extracted_data.Drivername": {
+          "ground_truth": "",
+          "extracted": "",
+          "exact_match": true,
+          "similarity_score": 1.0
+        },
+        "extracted_data.DriverNo": {
+          "ground_truth": "",
+          "extracted": "",
+          "exact_match": true,
+          "similarity_score": 1.0
+        },
+        "extracted_data.Invoicevalue": {
+          "ground_truth": "\u20b9 25,204.80",
+          "extracted": "\u20b9 26,204.80",
+          "exact_match": false,
+          "similarity_score": 0.9091
+        },
+        "extracted_data.Noofpakage": {
+          "ground_truth": "Roll-1",
+          "extracted": "1",
+          "exact_match": false,
+          "similarity_score": 0.2857
+        },
+        "extracted_data.State": {
+          "ground_truth": "Karnataka",
+          "extracted": "Karnataka",
+          "exact_match": true,
+          "similarity_score": 1.0
+        },
+        "extracted_data.Pincode": {
+          "ground_truth": "562123",
+          "extracted": "560053",
+          "exact_match": false,
+          "similarity_score": 0.5
+        },
+        "extracted_data.Amount": {
+          "ground_truth": 25204.8,
+          "extracted": 26204.8,
+          "exact_match": false,
+          "similarity_score": 0.8571
+        },
+        "extracted_data.Documents": {
+          "ground_truth": [],
+          "extracted": [],
+          "exact_match": true,
+          "similarity_score": 1.0
+        },
+        "extracted_data.Detail": {
+          "ground_truth": [
+            {
+              "S.no": "1",
+              "Amount": "21,360.00",
+              "HSN/SAC": "74091900",
+              "Quantity": "24.00 MTR",
+              "Basic_Rate": "890.00",
+              "item_description": "25MMX3MM COPPER STRIP"
+            }
+          ],
+          "extracted": [
+            {
+              "S.no": "1",
+              "Amount": "21,360.00",
+              "HSN/SAC": "74091900",
+              "Quantity": "24.00",
+              "Basic_Rate": "890.00",
+              "item_description": "25MMX3MM COPPER STRIP"
+            }
+          ],
+          "exact_match": false,
+          "similarity_score": 0.9869
+        }
+      }
+    },
+    "deepeval": {
+      "deepeval_correctness_score": 0.3,
+      "deepeval_reasoning": "The Actual Output demonstrates strong alignment with the Expected Output in terms of schema structure and data types, and no facts, numbers, dates, or schema values are missing. However, there are numerous precise value mismatches for critical fields, including `POnumber`, `SupplierName`, `InvoiceNo`, `InvoiceDate`, `Referencenumber`, `VechileNo`, `CarrierType`, `CarrierName`, `Invoicevalue`, `Noofpakage`, `Pincode`, `Amount`, and `Detail[0].Quantity`, indicating significant inaccuracies in the extracted data."
+    },
+    "ragas": {
+      "ragas_faithfulness": 0.0,
+      "ragas_reasoning": "Ragas Engine Error: 'GeminiDeepEvalWrapper' object has no attribute 'invoke'"
+    }
+  },
+```
