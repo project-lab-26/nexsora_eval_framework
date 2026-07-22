@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 from dotenv import load_dotenv
 
+# Load environment variables from .env file immediately
 load_dotenv()
 
 from config.settings import Settings
@@ -73,45 +74,80 @@ def main():
 
         evaluation_results = []
 
-        # Run Evaluation Loop
+        # =========================================================================
+        # EVALUATION LOOP (Iterates over every matched GT <-> Extracted document pair)
+        # =========================================================================
         for gt_path, ext_path in matched_pairs:
             logger.info(f"Evaluating GT: {gt_path.name} <==> Extracted: {ext_path.name}")
             start_time = time.time()
 
-            try:
-                with open(gt_path, "r", encoding="utf-8") as f:
-                    gt_data = json.load(f)
-                with open(ext_path, "r", encoding="utf-8") as f:
-                    ext_data = json.load(f)
-            except Exception as e:
-                logger.error(f"Error reading JSON files ({gt_path.name}, {ext_path.name}): {str(e)}")
-                continue
+            # OpenTelemetry Tracing Span for individual document evaluation
+            with tracer.start_as_current_span("evaluate_document") as span:
+                span.set_attribute("document.gt_file", gt_path.name)
+                span.set_attribute("document.ext_file", ext_path.name)
 
-            # Deterministic Metric
-            det_results = deterministic_eval.evaluate(gt_data, ext_data) if settings.evaluation.frameworks.enable_deterministic else {}
+                try:
+                    with open(gt_path, "r", encoding="utf-8") as f:
+                        gt_data = json.load(f)
+                    with open(ext_path, "r", encoding="utf-8") as f:
+                        ext_data = json.load(f)
+                except Exception as e:
+                    logger.error(f"Error reading JSON files ({gt_path.name}, {ext_path.name}): {str(e)}")
+                    span.record_exception(e)
+                    span.set_status(trace.StatusCode.ERROR, str(e))
+                    continue
 
-            # DeepEval Metric
-            deepeval_results = deepeval_engine.evaluate(gt_data, ext_data) if deepeval_engine else {}
+                # 1. Deterministic Metrics
+                det_results = (
+                    deterministic_eval.evaluate(gt_data, ext_data)
+                    if settings.evaluation.frameworks.enable_deterministic
+                    else {}
+                )
 
-            # Ragas Metric
-            ragas_results = ragas_engine.evaluate(gt_data, ext_data) if ragas_engine else {}
+                # 2. DeepEval Metrics
+                deepeval_results = (
+                    deepeval_engine.evaluate(gt_data, ext_data)
+                    if deepeval_engine
+                    else {}
+                )
 
-            duration = time.time() - start_time
+                # 3. Ragas Metrics
+                ragas_results = (
+                    ragas_engine.evaluate(gt_data, ext_data)
+                    if ragas_engine
+                    else {}
+                )
 
-            # Log metrics to OpenTelemetry if active
-            if telemetry.enabled:
-                telemetry.eval_counter.add(1, {"status": "success"})
-                telemetry.eval_duration.record(duration)
+                duration = time.time() - start_time
+                deepeval_score = deepeval_results.get("deepeval_correctness_score", 0.0)
 
-            result_entry = {
-                "gt_file": gt_path.name,
-                "ext_file": ext_path.name,
-                "execution_time_seconds": round(duration, 4),
-                "deterministic": det_results,
-                "deepeval": deepeval_results,
-                "ragas": ragas_results
-            }
-            evaluation_results.append(result_entry)
+                # Log metrics to OpenTelemetry if active
+                if telemetry.enabled:
+                    if hasattr(telemetry, "record_document_metrics"):
+                        telemetry.record_document_metrics(
+                            doc_name=ext_path.name,
+                            duration=duration,
+                            det_metrics=det_results,
+                            deepeval_score=deepeval_score
+                        )
+                    else:
+                        telemetry.eval_counter.add(1, {"status": "success"})
+                        telemetry.eval_duration.record(duration)
+
+                # Set span attributes for tracing analysis
+                span.set_attribute("eval.precision", det_results.get("field_precision", 0.0))
+                span.set_attribute("eval.recall", det_results.get("field_recall", 0.0))
+                span.set_attribute("eval.deepeval_score", deepeval_score)
+
+                result_entry = {
+                    "gt_file": gt_path.name,
+                    "ext_file": ext_path.name,
+                    "execution_time_seconds": round(duration, 4),
+                    "deterministic": det_results,
+                    "deepeval": deepeval_results,
+                    "ragas": ragas_results
+                }
+                evaluation_results.append(result_entry)
 
         # Export Multi-Format Reports
         logger.info("Exporting evaluation results...")

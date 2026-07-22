@@ -1,3 +1,5 @@
+import time
+from typing import Dict, Any
 from opentelemetry import trace, metrics
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
@@ -27,22 +29,55 @@ class TelemetryManager:
 
             # Setup Metrics
             metric_reader = PeriodicExportingMetricReader(
-                OTLPMetricExporter(endpoint=self.endpoint, insecure=True)
+                OTLPMetricExporter(endpoint=self.endpoint, insecure=True),
+                export_interval_millis=5000  # Push every 5s
             )
             meter_provider = MeterProvider(resource=resource, metric_readers=[metric_reader])
             metrics.set_meter_provider(meter_provider)
             self.meter = metrics.get_meter(self.service_name)
 
-            # Define Common Instruments
+            # Define Operational Metrics & Histograms
             self.eval_counter = self.meter.create_counter(
-                "evaluations_total", description="Total document evaluations executed"
+                "rag_evaluations_total",
+                description="Total count of document extractions evaluated"
             )
             self.eval_duration = self.meter.create_histogram(
-                "evaluation_duration_seconds", description="Duration of document evaluation"
+                "rag_evaluation_duration_seconds",
+                description="Time taken to evaluate a single document"
+            )
+            self.precision_gauge = self.meter.create_histogram(
+                "rag_field_precision_score",
+                description="Deterministic field precision score (0.0 - 1.0)"
+            )
+            self.recall_gauge = self.meter.create_histogram(
+                "rag_field_recall_score",
+                description="Deterministic field recall score (0.0 - 1.0)"
+            )
+            self.deepeval_score_gauge = self.meter.create_histogram(
+                "rag_deepeval_correctness_score",
+                description="DeepEval GEval correctness score (0.0 - 1.0)"
             )
         else:
-            self.tracer = None
+            self.tracer = trace.get_tracer("noop")
             self.meter = None
 
     def get_tracer(self):
-        return self.tracer if self.enabled else trace.get_tracer("noop")
+        return self.tracer
+
+    def record_document_metrics(self, doc_name: str, duration: float, det_metrics: dict, deepeval_score: float):
+        """Pushes structured document evaluation metrics to the OTel Collector."""
+        if not self.enabled:
+            return
+
+        attributes = {"document_name": doc_name}
+
+        # Record metrics
+        self.eval_counter.add(1, attributes)
+        self.eval_duration.record(duration, attributes)
+
+        if det_metrics:
+            self.precision_gauge.record(det_metrics.get("field_precision", 0.0), attributes)
+            self.recall_gauge.record(det_metrics.get("field_recall", 0.0), attributes)
+
+        if deepeval_score is not None:
+            self.deepeval_score_gauge.record(deepeval_score, attributes)

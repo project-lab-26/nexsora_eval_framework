@@ -58,3 +58,31 @@ Both GOOGLE_API_KEY and GEMINI_API_KEY are set. Using GOOGLE_API_KEY.
 2026-07-22 13:11:24 [INFO] nexsora_eval: Pipeline execution completed successfully!
 ```
 ---
+
+## Second Run - Added graffana and prometheus
+- The second run successfully ran the complete extraction pipeline
+- Spun up graffana and prometheus container locally
+- Added prometheus and graffana dashboard to local repo
+- Don't know what to do with graffana and prometheus dashboard
+- Need to visually present the evaluation scores
+
+```result
+(.venv) PS C:\Nexsoverse\Project-Auomated_Upload_Extract_Download\nexsora_eval_framework> python main.py --config config.yaml
+2026-07-22 15:42:04 [INFO] nexsora_eval: Starting Nexsora RAG Evaluation Pipeline...
+2026-07-22 15:42:04 [INFO] nexsora_eval: Scanning directories and matching documents...
+2026-07-22 15:42:04 [INFO] nexsora_eval: Found 5 document pairs to evaluate.
+Both GOOGLE_API_KEY and GEMINI_API_KEY are set. Using GOOGLE_API_KEY.
+2026-07-22 15:42:04 [INFO] nexsora_eval: Evaluating GT: img20260103_17233112.json <==> Extracted: img20260103_17233112.json
+2026-07-22 15:42:56 [INFO] nexsora_eval: Evaluating GT: img20260506_09542473.json <==> Extracted: img20260506_09542473.json
+2026-07-22 15:43:07 [INFO] nexsora_eval: Evaluating GT: img20260508_12144610.json <==> Extracted: img20260508_12144610.json
+2026-07-22 15:43:19 [INFO] nexsora_eval: Evaluating GT: img20260508_12195287.json <==> Extracted: img20260508_12195287.json
+2026-07-22 15:43:42 [INFO] nexsora_eval: Evaluating GT: img20260508_12215625.json <==> Extracted: img20260508_12215625.json
+2026-07-22 15:43:52 [INFO] nexsora_eval: Exporting evaluation results...
+2026-07-22 15:43:52 [INFO] nexsora_eval: Report exported to JSON: ./exports\evaluation_report.json
+2026-07-22 15:43:52 [INFO] nexsora_eval: Report exported to CSV: ./exports\evaluation_report.csv
+2026-07-22 15:43:53 [INFO] nexsora_eval: Report exported to Excel: ./exports\evaluation_report.xlsx
+2026-07-22 15:43:53 [INFO] nexsora_eval: Report exported to Markdown: ./exports\evaluation_report.md
+2026-07-22 15:43:53 [INFO] nexsora_eval: Pipeline execution completed successfully!
+```
+---
+**Note: Second Run - Added graffana and prometheus<br> Commit Mesage: Added Graffana and Prometheus Dashboards<br>- Need to visually present the evaluation metrices**

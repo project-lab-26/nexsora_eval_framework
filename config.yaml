@@ -24,7 +24,7 @@ evaluation:
     min_semantic_similarity: 0.90
 
 telemetry:
-  enabled: false
+  enabled: true
   otel_exporter_endpoint: "http://localhost:4317"
   service_name: "nexsora-eval-service"
 
