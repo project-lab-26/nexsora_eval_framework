@@ -13,3 +13,4 @@ wheels/
 
 exports
 logs/
+.deepeval/

@@ -1,8 +1,10 @@
 # This file contains information about errors that are encountered during develpment
----
+
 ## First run
 - All code files updated, env variables added
 - Observability not implemented
+
+### Error
 - On executing, i have got the below error **DeepEval model error**, **OpenTelemetry connection to host machine error**
 
 ```error
@@ -33,3 +35,26 @@ Failed to export traces to localhost:4317, error code: StatusCode.UNAVAILABLE, e
 (.venv) PS C:\Nexsoverse\Project-Auomated_Upload_Extract_Download\nexsora_eval_framework> 
 
 ```
+
+### Successful run
+- After updating llmfactory file and disabling Otel, please find the logs for the first successful evaluation pipeline run
+
+```result
+(.venv) PS C:\Nexsoverse\Project-Auomated_Upload_Extract_Download\nexsora_eval_framework> python main.py --config config.yaml                                                                                                           
+2026-07-22 13:09:23 [INFO] nexsora_eval: Starting Nexsora RAG Evaluation Pipeline...                                
+2026-07-22 13:09:23 [INFO] nexsora_eval: Scanning directories and matching documents...
+2026-07-22 13:09:23 [INFO] nexsora_eval: Found 5 document pairs to evaluate.
+Both GOOGLE_API_KEY and GEMINI_API_KEY are set. Using GOOGLE_API_KEY.
+2026-07-22 13:09:23 [INFO] nexsora_eval: Evaluating GT: img20260103_17233112.json <==> Extracted: img20260103_17233112.json
+2026-07-22 13:10:19 [INFO] nexsora_eval: Evaluating GT: img20260506_09542473.json <==> Extracted: img20260506_09542473.json
+2026-07-22 13:10:32 [INFO] nexsora_eval: Evaluating GT: img20260508_12144610.json <==> Extracted: img20260508_12144610.json
+2026-07-22 13:10:41 [INFO] nexsora_eval: Evaluating GT: img20260508_12195287.json <==> Extracted: img20260508_12195287.json
+2026-07-22 13:11:05 [INFO] nexsora_eval: Evaluating GT: img20260508_12215625.json <==> Extracted: img20260508_12215625.json
+2026-07-22 13:11:21 [INFO] nexsora_eval: Exporting evaluation results...
+2026-07-22 13:11:21 [INFO] nexsora_eval: Report exported to JSON: ./exports\evaluation_report.json
+2026-07-22 13:11:21 [INFO] nexsora_eval: Report exported to CSV: ./exports\evaluation_report.csv
+2026-07-22 13:11:24 [INFO] nexsora_eval: Report exported to Excel: ./exports\evaluation_report.xlsx
+2026-07-22 13:11:24 [INFO] nexsora_eval: Report exported to Markdown: ./exports\evaluation_report.md
+2026-07-22 13:11:24 [INFO] nexsora_eval: Pipeline execution completed successfully!
+```
+---
