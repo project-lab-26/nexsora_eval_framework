@@ -28,15 +28,15 @@ class TelemetryManager:
             self.tracer = trace.get_tracer(self.service_name)
 
             # Setup Metrics
-            metric_reader = PeriodicExportingMetricReader(
+            self.metric_reader = PeriodicExportingMetricReader(
                 OTLPMetricExporter(endpoint=self.endpoint, insecure=True),
-                export_interval_millis=5000  # Push every 5s
+                export_interval_millis=1000  # Export every 1s
             )
-            meter_provider = MeterProvider(resource=resource, metric_readers=[metric_reader])
-            metrics.set_meter_provider(meter_provider)
+            self.meter_provider = MeterProvider(resource=resource, metric_readers=[self.metric_reader])
+            metrics.set_meter_provider(self.meter_provider)
             self.meter = metrics.get_meter(self.service_name)
 
-            # Define Operational Metrics & Histograms
+            # Instruments
             self.eval_counter = self.meter.create_counter(
                 "rag_evaluations_total",
                 description="Total count of document extractions evaluated"
@@ -45,15 +45,17 @@ class TelemetryManager:
                 "rag_evaluation_duration_seconds",
                 description="Time taken to evaluate a single document"
             )
-            self.precision_gauge = self.meter.create_histogram(
+            
+            # Use Gauges for scores!
+            self.precision_gauge = self.meter.create_gauge(
                 "rag_field_precision_score",
                 description="Deterministic field precision score (0.0 - 1.0)"
             )
-            self.recall_gauge = self.meter.create_histogram(
+            self.recall_gauge = self.meter.create_gauge(
                 "rag_field_recall_score",
                 description="Deterministic field recall score (0.0 - 1.0)"
             )
-            self.deepeval_score_gauge = self.meter.create_histogram(
+            self.deepeval_score_gauge = self.meter.create_gauge(
                 "rag_deepeval_correctness_score",
                 description="DeepEval GEval correctness score (0.0 - 1.0)"
             )
@@ -76,8 +78,19 @@ class TelemetryManager:
         self.eval_duration.record(duration, attributes)
 
         if det_metrics:
-            self.precision_gauge.record(det_metrics.get("field_precision", 0.0), attributes)
-            self.recall_gauge.record(det_metrics.get("field_recall", 0.0), attributes)
+            prec = det_metrics.get("field_precision", 0.0)
+            rec = det_metrics.get("field_recall", 0.0)
+            self.precision_gauge.set(prec, attributes)
+            self.recall_gauge.set(rec, attributes)
 
         if deepeval_score is not None:
-            self.deepeval_score_gauge.record(deepeval_score, attributes)
+            self.deepeval_score_gauge.set(deepeval_score, attributes)
+
+    def shutdown(self):
+        """Forces an immediate flush of metric buffers before process exits."""
+        if self.enabled and hasattr(self, 'meter_provider'):
+            try:
+                self.meter_provider.force_flush()
+                self.meter_provider.shutdown()
+            except Exception:
+                pass

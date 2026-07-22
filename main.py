@@ -122,18 +122,34 @@ def main():
                 deepeval_score = deepeval_results.get("deepeval_correctness_score", 0.0)
 
                 # Log metrics to OpenTelemetry if active
-                if telemetry.enabled:
-                    if hasattr(telemetry, "record_document_metrics"):
-                        telemetry.record_document_metrics(
-                            doc_name=ext_path.name,
-                            duration=duration,
-                            det_metrics=det_results,
-                            deepeval_score=deepeval_score
-                        )
-                    else:
-                        telemetry.eval_counter.add(1, {"status": "success"})
-                        telemetry.eval_duration.record(duration)
+                # if telemetry.enabled:
+                #     if hasattr(telemetry, "record_document_metrics"):
+                #         telemetry.record_document_metrics(
+                #             doc_name=ext_path.name,
+                #             duration=duration,
+                #             det_metrics=det_results,
+                #             deepeval_score=deepeval_score
+                #         )
+                #     else:
+                #         telemetry.eval_counter.add(1, {"status": "success"})
+                #         telemetry.eval_duration.record(duration)
 
+                # Replace the old telemetry logging block in main.py with this:
+                if telemetry.enabled:
+                    duration = time.time() - start_time
+                    deepeval_score = deepeval_results.get("deepeval_correctness_score", 0.0)
+
+                    # Call record_document_metrics to emit precision, recall, and correctness scores
+                    telemetry.record_document_metrics(
+                        doc_name=ext_path.name,
+                        duration=duration,
+                        det_metrics=det_results,
+                        deepeval_score=deepeval_score
+                    )
+                else:
+                    telemetry.eval_counter.add(1, {"status": "success"})
+                    telemetry.eval_duration.record(duration)
+                    
                 # Set span attributes for tracing analysis
                 span.set_attribute("eval.precision", det_results.get("field_precision", 0.0))
                 span.set_attribute("eval.recall", det_results.get("field_recall", 0.0))
@@ -155,6 +171,13 @@ def main():
         exporter.export_all(evaluation_results, settings.reporting.formats)
 
         logger.info("Pipeline execution completed successfully!")
+
+        # Force flush metrics to OpenTelemetry Collector
+        if telemetry.enabled:
+            logger.info("Flushing OpenTelemetry metrics buffer...")
+            telemetry.shutdown()
+
+        logger.info("Pipeline execution completed successfully!")        
 
 if __name__ == "__main__":
     main()
