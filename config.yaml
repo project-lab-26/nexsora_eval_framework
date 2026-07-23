@@ -9,7 +9,7 @@ paths:
 
 llm:
   provider: "google"
-  model_name: "gemini-2.5-flash"
+  model_name: "gemini-3.5-flash"
   temperature: 0.0
   api_key_env_var: "GEMINI_API_KEY"
 

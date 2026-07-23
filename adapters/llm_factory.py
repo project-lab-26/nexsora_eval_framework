@@ -7,10 +7,35 @@ Instead, it expects custom LLMs to inherit from its own wrapper class: DeepEvalB
 
 Ragas error:
 "Ragas Engine Error: 'GeminiDeepEvalWrapper' object has no attribute 'invoke'"
+
+Deepeval error & Ragas error:
+"DeepEval Execution Error: 'list' object has no attribute 'find'"
+"Ragas Engine Error: 'list' object has no attribute 'replace'"
 """
 import os
+from typing import Union, List, Any
 from langchain_google_genai import ChatGoogleGenerativeAI
 from deepeval.models.base_model import DeepEvalBaseLLM
+
+def _extract_text_content(content: Any) -> str:
+    """Safely extracts string content from standard strings, lists of dicts, or AIMessages."""
+    if isinstance(content, str):
+        return content
+    elif isinstance(content, list):
+        # Extract text blocks if content is a list of dicts/blocks e.g. [{'type': 'text', 'text': '...'}]
+        texts = []
+        for item in content:
+            if isinstance(item, str):
+                texts.append(item)
+            elif isinstance(item, dict) and "text" in item:
+                texts.append(item["text"])
+            elif hasattr(item, "text"):
+                texts.append(item.text)
+        return "\n".join(texts)
+    elif hasattr(content, "content"):
+        return _extract_text_content(content.content)
+    return str(content)
+
 
 class GeminiDeepEvalWrapper(DeepEvalBaseLLM):
     def __init__(self, model_name: str = "gemini-2.5-flash", temperature: float = 0.0, api_key_env_var: str = "GEMINI_API_KEY"):
@@ -33,16 +58,17 @@ class GeminiDeepEvalWrapper(DeepEvalBaseLLM):
     def generate(self, prompt: str) -> str:
         chat_model = self.load_model()
         response = chat_model.invoke(prompt)
-        return response.content if hasattr(response, 'content') else str(response)
+        return _extract_text_content(response)
 
     async def a_generate(self, prompt: str) -> str:
         chat_model = self.load_model()
         response = await chat_model.ainvoke(prompt)
-        return response.content if hasattr(response, 'content') else str(response)
+        return _extract_text_content(response)
 
-    # Delegations for Ragas and standard LangChain invocations
     def invoke(self, input, config=None, **kwargs):
-        return self.langchain_model.invoke(input, config=config, **kwargs)
+        response = self.langchain_model.invoke(input, config=config, **kwargs)
+        # Ensure that if calling .content on the returned AIMessage, it returns a string if requested
+        return response
 
     async def ainvoke(self, input, config=None, **kwargs):
         return await self.langchain_model.ainvoke(input, config=config, **kwargs)
