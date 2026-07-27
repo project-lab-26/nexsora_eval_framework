@@ -102,12 +102,17 @@ def main():
                 # A. Document-level Deterministic Evaluation
                 det_results = deterministic_eval.evaluate(gt_data, ext_data) if settings.evaluation.frameworks.enable_deterministic else {}
 
-                # B. Field-Wise Evaluation
+                # B. Granular Field-Wise Evaluation
                 field_results = {}
-                all_field_keys = set(gt_data.keys()).union(set(ext_data.keys()))
+                # Check if payload is wrapped inside "extracted_data"
+                gt_fields = gt_data.get("extracted_data", gt_data) if isinstance(gt_data.get("extracted_data"), dict) else gt_data
+                pred_fields = ext_data.get("extracted_data", ext_data) if isinstance(ext_data.get("extracted_data"), dict) else ext_data
+
+                all_field_keys = set(gt_fields.keys()).union(set(pred_fields.keys()))
+
                 for key in all_field_keys:
-                    gt_val = gt_data.get(key)
-                    pred_val = ext_data.get(key)
+                    gt_val = gt_fields.get(key)
+                    pred_val = pred_fields.get(key)
                     field_results[key] = field_evaluator.evaluate_field(key, gt_val, pred_val)
 
                 all_field_evaluations.append(field_results)
