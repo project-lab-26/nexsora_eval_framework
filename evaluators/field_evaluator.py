@@ -97,3 +97,49 @@ class FieldEvaluator:
                 "avg_similarity_score": round(avg_sim, 4)
             }
         return summary
+
+    def flatten_and_evaluate(self, gt_data: Dict[str, Any], pred_data: Dict[str, Any], prefix: str = "") -> Dict[str, Any]:
+        """
+        Recursively iterates over dictionaries and lists (like 'Detail' line items) 
+        to create flat keys such as 'Detail[0].item_description'.
+        """
+        results = {}
+        
+        all_keys = set(gt_data.keys()).union(set(pred_data.keys())) if isinstance(gt_data, dict) and isinstance(pred_data, dict) else set()
+
+        for key in all_keys:
+            gt_val = gt_data.get(key) if isinstance(gt_data, dict) else None
+            pred_val = pred_data.get(key) if isinstance(pred_data, dict) else None
+            full_key = f"{prefix}.{key}" if prefix else key
+
+            # Case A: Sub-dictionary
+            if isinstance(gt_val, dict) or isinstance(pred_val, dict):
+                sub_res = self.flatten_and_evaluate(gt_val or {}, pred_val or {}, prefix=full_key)
+                results.update(sub_res)
+
+            # Case B: Array of Line Items (e.g. 'Detail')
+            elif isinstance(gt_val, list) or isinstance(pred_val, list):
+                gt_list = gt_val if isinstance(gt_val, list) else []
+                pred_list = pred_val if isinstance(pred_val, list) else []
+                max_len = max(len(gt_list), len(pred_list))
+
+                if max_len == 0:
+                    # Empty Array Match
+                    results[full_key] = self.evaluate_field(full_key, "[]", "[]")
+                else:
+                    for idx in range(max_len):
+                        gt_item = gt_list[idx] if idx < len(gt_list) else None
+                        pred_item = pred_list[idx] if idx < len(pred_list) else None
+                        item_prefix = f"{full_key}[{idx + 1}]"
+
+                        if isinstance(gt_item, dict) or isinstance(pred_item, dict):
+                            sub_res = self.flatten_and_evaluate(gt_item or {}, pred_item or {}, prefix=item_prefix)
+                            results.update(sub_res)
+                        else:
+                            results[item_prefix] = self.evaluate_field(item_prefix, gt_item, pred_item)
+
+            # Case C: Primitive Field Value
+            else:
+                results[full_key] = self.evaluate_field(full_key, gt_val, pred_val)
+
+        return results
