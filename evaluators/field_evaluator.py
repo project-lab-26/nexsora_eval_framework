@@ -72,31 +72,76 @@ class FieldEvaluator:
         }
 
     def compute_batch_field_metrics(self, all_doc_evaluations: List[Dict[str, Dict[str, Any]]]) -> Dict[str, Dict[str, Any]]:
+        """
+        Aggregates field evaluations across all documents. 
+        Unrolled line items (e.g., 'Detail[1].Quantity') are grouped under their parent field ('Detail')
+        so the overall report stays high-level and clean.
+        """
         field_stats = {}
-        for doc_eval in all_doc_evaluations:
-            for field, res in doc_eval.items():
-                if field not in field_stats:
-                    field_stats[field] = {"TP": 0, "FP": 0, "FN": 0, "TN": 0, "sim_scores": [], "total": 0}
-                field_stats[field][res["outcome"]] += 1
-                field_stats[field]["sim_scores"].append(res["similarity_score"])
-                field_stats[field]["total"] += 1
 
+        for doc_eval in all_doc_evaluations:
+            # Track parent keys processed for this document to avoid double-counting document sample totals
+            doc_parent_outcomes = {}
+
+            for field_key, res in doc_eval.items():
+                # Roll up unrolled fields like 'Detail[1].Quantity' to 'Detail'
+                parent_key = field_key.split("[")[0].split(".")[0] if ("[" in field_key or "." in field_key) else field_key
+
+                if parent_key not in field_stats:
+                    field_stats[parent_key] = {
+                        "TP": 0, "FP": 0, "FN": 0, "TN": 0,
+                        "sim_scores": [], "total": 0
+                    }
+
+                # Collect similarity scores for average calculation
+                field_stats[parent_key]["sim_scores"].append(res.get("similarity_score", 0.0))
+
+                # Aggregate outcomes per document
+                if parent_key not in doc_parent_outcomes:
+                    doc_parent_outcomes[parent_key] = []
+                doc_parent_outcomes[parent_key].append(res.get("outcome"))
+
+            # Determine the parent field status for each document
+            for parent_key, outcomes in doc_parent_outcomes.items():
+                # If any line item failed or was hallucinated, mark parent as FP/FN for this doc
+                if "FP" in outcomes:
+                    final_outcome = "FP"
+                elif "FN" in outcomes:
+                    final_outcome = "FN"
+                elif "TP" in outcomes:
+                    final_outcome = "TP"
+                else:
+                    final_outcome = "TN"
+
+                field_stats[parent_key][final_outcome] += 1
+                field_stats[parent_key]["total"] += 1
+
+        # Compute classification metrics per aggregated field
         summary = {}
-        for field, s in field_stats.items():
+        for parent_key, s in field_stats.items():
             tp, fp, fn, tn, total = s["TP"], s["FP"], s["FN"], s["TN"], s["total"]
+            
             prec = tp / (tp + fp) if (tp + fp) > 0 else 0.0
             rec = tp / (tp + fn) if (tp + fn) > 0 else 0.0
             f1 = (2 * prec * rec) / (prec + rec) if (prec + rec) > 0 else 0.0
             acc = (tp + tn) / total if total > 0 else 0.0
             avg_sim = sum(s["sim_scores"]) / len(s["sim_scores"]) if s["sim_scores"] else 0.0
 
-            summary[field] = {
-                "total_samples": total, "TP": tp, "FP": fp, "FN": fn, "TN": tn,
-                "accuracy": round(acc, 4), "precision": round(prec, 4),
-                "recall": round(rec, 4), "f1_score": round(f1, 4),
+            summary[parent_key] = {
+                "total_samples": total,
+                "TP": tp,
+                "FP": fp,
+                "FN": fn,
+                "TN": tn,
+                "accuracy": round(acc, 4),
+                "precision": round(prec, 4),
+                "recall": round(rec, 4),
+                "f1_score": round(f1, 4),
                 "avg_similarity_score": round(avg_sim, 4)
             }
+
         return summary
+
 
     def flatten_and_evaluate(self, gt_data: Dict[str, Any], pred_data: Dict[str, Any], prefix: str = "") -> Dict[str, Any]:
         """
