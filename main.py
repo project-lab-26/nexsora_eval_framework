@@ -1,7 +1,6 @@
 import argparse
-import json
+import os
 import sys
-import time
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -14,28 +13,30 @@ from core.telemetry import TelemetryManager
 from core.ingestion import DocumentMatcher
 from adapters.llm_factory import LLMFactory
 from evaluators.deterministic import DeterministicEvaluator
+from evaluators.field_evaluator import FieldEvaluator
 from evaluators.deepeval_engine import DeepEvalEngine
 from evaluators.ragas_engine import RagasEngine
-from reporting.exporters import ReportExporter
+from reporting.exporters import MultiFormatExporter
+
 
 def main():
-    parser = argparse.ArgumentParser(description="Nexsora Production RAG Evaluation Pipeline")
+    parser = argparse.ArgumentParser(description="Nexsora RAG & Field-Wise Extraction Evaluation Pipeline")
     parser.add_argument("--config", default="config.yaml", help="Path to config.yaml file")
     args = parser.parse_args()
 
-    # Load Settings
+    # 1. Load Settings from YAML
     settings = Settings.load_from_yaml(args.config)
 
-    # Initialize Logger
+    # 2. Initialize Logger using original setup_logger
     logger = setup_logger(
         name="nexsora_eval",
         log_level=settings.logging.level,
         log_file=settings.logging.log_file_path if settings.logging.log_to_file else None
     )
 
-    logger.info("Starting Nexsora RAG Evaluation Pipeline...")
+    logger.info("Starting Nexsora RAG & Field-Wise Evaluation Pipeline...")
 
-    # Initialize Telemetry
+    # 3. Initialize Telemetry using original TelemetryManager
     telemetry = TelemetryManager(
         service_name=settings.telemetry.service_name,
         endpoint=settings.telemetry.otel_exporter_endpoint,
@@ -44,7 +45,7 @@ def main():
     tracer = telemetry.get_tracer()
 
     with tracer.start_as_current_span("eval_pipeline_run"):
-        # Document Matching
+        # 4. Scan and Match Documents using original DocumentMatcher
         logger.info("Scanning directories and matching documents...")
         matcher = DocumentMatcher(
             ground_truth_dir=settings.paths.ground_truth_dir,
@@ -59,34 +60,36 @@ def main():
 
         logger.info(f"Found {len(matched_pairs)} document pairs to evaluate.")
 
-        # Initialize LLM Wrapper (Gemini / LangChain)
-        llm = LLMFactory.create_llm(
-            provider=settings.llm.provider,
-            model_name=settings.llm.model_name,
-            temperature=settings.llm.temperature,
-            api_key_env_var=settings.llm.api_key_env_var
-        )
+        # 5. Initialize LLM Adapter if semantic frameworks are enabled
+        llm = None
+        if settings.evaluation.frameworks.enable_deepeval or settings.evaluation.frameworks.enable_ragas:
+            llm = LLMFactory.create_llm(
+                provider=settings.llm.provider,
+                model_name=settings.llm.model_name,
+                temperature=settings.llm.temperature,
+                api_key_env_var=settings.llm.api_key_env_var
+            )
 
-        # Initialize Evaluators
+        # 6. Initialize Evaluators
         deterministic_eval = DeterministicEvaluator()
+        field_evaluator = FieldEvaluator(numeric_tolerance=0.01, fuzzy_threshold=0.85)
         deepeval_engine = DeepEvalEngine(llm_model=llm) if settings.evaluation.frameworks.enable_deepeval else None
         ragas_engine = RagasEngine(llm_model=llm) if settings.evaluation.frameworks.enable_ragas else None
 
-        evaluation_results = []
+        doc_level_results = []
+        all_field_evaluations = []
 
-        # =========================================================================
-        # EVALUATION LOOP (Iterates over every matched GT <-> Extracted document pair)
-        # =========================================================================
+        # 7. Evaluation Loop over Matched Document Pairs
         for gt_path, ext_path in matched_pairs:
             logger.info(f"Evaluating GT: {gt_path.name} <==> Extracted: {ext_path.name}")
-            start_time = time.time()
+            doc_id = ext_path.stem
 
-            # OpenTelemetry Tracing Span for individual document evaluation
             with tracer.start_as_current_span("evaluate_document") as span:
                 span.set_attribute("document.gt_file", gt_path.name)
                 span.set_attribute("document.ext_file", ext_path.name)
 
                 try:
+                    import json
                     with open(gt_path, "r", encoding="utf-8") as f:
                         gt_data = json.load(f)
                     with open(ext_path, "r", encoding="utf-8") as f:
@@ -94,90 +97,71 @@ def main():
                 except Exception as e:
                     logger.error(f"Error reading JSON files ({gt_path.name}, {ext_path.name}): {str(e)}")
                     span.record_exception(e)
-                    span.set_status(trace.StatusCode.ERROR, str(e))
                     continue
 
-                # 1. Deterministic Metrics
-                det_results = (
-                    deterministic_eval.evaluate(gt_data, ext_data)
-                    if settings.evaluation.frameworks.enable_deterministic
-                    else {}
-                )
+                # A. Document-level Deterministic Evaluation
+                det_results = deterministic_eval.evaluate(gt_data, ext_data) if settings.evaluation.frameworks.enable_deterministic else {}
 
-                # 2. DeepEval Metrics
-                deepeval_results = (
-                    deepeval_engine.evaluate(gt_data, ext_data)
-                    if deepeval_engine
-                    else {}
-                )
+                # B. Field-Wise Evaluation
+                field_results = {}
+                all_field_keys = set(gt_data.keys()).union(set(ext_data.keys()))
+                for key in all_field_keys:
+                    gt_val = gt_data.get(key)
+                    pred_val = ext_data.get(key)
+                    field_results[key] = field_evaluator.evaluate_field(key, gt_val, pred_val)
 
-                # 3. Ragas Metrics
-                ragas_results = (
-                    ragas_engine.evaluate(gt_data, ext_data)
-                    if ragas_engine
-                    else {}
-                )
+                all_field_evaluations.append(field_results)
 
-                duration = time.time() - start_time
-                deepeval_score = deepeval_results.get("deepeval_correctness_score", 0.0)
+                # C. DeepEval Evaluation
+                deepeval_results = deepeval_engine.evaluate(gt_data, ext_data) if deepeval_engine else {}
 
-                # Log metrics to OpenTelemetry if active
-                # if telemetry.enabled:
-                #     if hasattr(telemetry, "record_document_metrics"):
-                #         telemetry.record_document_metrics(
-                #             doc_name=ext_path.name,
-                #             duration=duration,
-                #             det_metrics=det_results,
-                #             deepeval_score=deepeval_score
-                #         )
-                #     else:
-                #         telemetry.eval_counter.add(1, {"status": "success"})
-                #         telemetry.eval_duration.record(duration)
+                # D. Ragas Evaluation
+                ragas_results = ragas_engine.evaluate(gt_data, ext_data) if ragas_engine else {}
 
-                # Replace the old telemetry logging block in main.py with this:
-                if telemetry.enabled:
-                    duration = time.time() - start_time
-                    deepeval_score = deepeval_results.get("deepeval_correctness_score", 0.0)
-
-                    # Call record_document_metrics to emit precision, recall, and correctness scores
-                    telemetry.record_document_metrics(
-                        doc_name=ext_path.name,
-                        duration=duration,
-                        det_metrics=det_results,
-                        deepeval_score=deepeval_score
-                    )
-                else:
-                    telemetry.eval_counter.add(1, {"status": "success"})
-                    telemetry.eval_duration.record(duration)
-                    
-                # Set span attributes for tracing analysis
-                span.set_attribute("eval.precision", det_results.get("field_precision", 0.0))
-                span.set_attribute("eval.recall", det_results.get("field_recall", 0.0))
-                span.set_attribute("eval.deepeval_score", deepeval_score)
-
-                result_entry = {
+                doc_record = {
+                    "document_id": doc_id,
                     "gt_file": gt_path.name,
                     "ext_file": ext_path.name,
-                    "execution_time_seconds": round(duration, 4),
                     "deterministic": det_results,
+                    "field_results": field_results,
                     "deepeval": deepeval_results,
                     "ragas": ragas_results
                 }
-                evaluation_results.append(result_entry)
+                doc_level_results.append(doc_record)
 
-        # Export Multi-Format Reports
+        # 8. Compute Batch Field-Level Metrics (Precision, Recall, F1, Accuracy)
+        field_batch_metrics = field_evaluator.compute_batch_field_metrics(all_field_evaluations)
+
+        # 9. Compute Overall System Performance Aggregates
+        total_docs = len(doc_level_results)
+        avg_precision = sum(m["precision"] for m in field_batch_metrics.values()) / len(field_batch_metrics) if field_batch_metrics else 0.0
+        avg_recall = sum(m["recall"] for m in field_batch_metrics.values()) / len(field_batch_metrics) if field_batch_metrics else 0.0
+        avg_f1 = sum(m["f1_score"] for m in field_batch_metrics.values()) / len(field_batch_metrics) if field_batch_metrics else 0.0
+        avg_accuracy = sum(m["accuracy"] for m in field_batch_metrics.values()) / len(field_batch_metrics) if field_batch_metrics else 0.0
+
+        overall_summary = {
+            "total_documents_evaluated": total_docs,
+            "overall_accuracy": round(avg_accuracy, 4),
+            "avg_precision": round(avg_precision, 4),
+            "avg_recall": round(avg_recall, 4),
+            "avg_f1_score": round(avg_f1, 4)
+        }
+
+        # 10. Export Reports in JSON, CSV, Excel, Markdown
         logger.info("Exporting evaluation results...")
-        exporter = ReportExporter(output_dir=settings.paths.output_dir, logger=logger)
-        exporter.export_all(evaluation_results, settings.reporting.formats)
+        exporter = MultiFormatExporter(output_dir=settings.paths.output_dir)
+        exporter.export_all(
+            overall_summary=overall_summary,
+            field_batch_metrics=field_batch_metrics,
+            doc_level_results=doc_level_results
+        )
 
-        logger.info("Pipeline execution completed successfully!")
+        logger.info(f"Pipeline execution completed successfully! Reports saved to '{settings.paths.output_dir}'.")
 
-        # Force flush metrics to OpenTelemetry Collector
+        # Flush Telemetry
         if telemetry.enabled:
-            logger.info("Flushing OpenTelemetry metrics buffer...")
             telemetry.shutdown()
 
-        logger.info("Pipeline execution completed successfully!")        
 
 if __name__ == "__main__":
     main()
